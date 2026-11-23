@@ -2,6 +2,12 @@
 
 Newest first.
 
+## 2026-11-22: media keys, select all across pages and the print log (0.1.0)
+
+- Promises: a media key is unique within its scope (site or shared), preset names are refused, a blank key is no key and many records may have none, and moving a record refuses only a clash; select all prints every matching document past the first page, only ones the person can read, never another site's, under the same cap as ids and with the list's filter and order, refusing sorts or filters on unreadable fields; the print log records the media and start slot.
+- Covered: `test/media-key.test.ts`, `test/select-all.test.ts`, `test/print.test.ts` and `test/dialog.test.tsx` (the offer, the screen-reader message, the server's count, the cap message).
+- Gaps skipped (and why): the 0.1.0 preparation only changed package metadata.
+
 ## 2026-11-16: sets
 
 - Promises: a set prints its steps' labels in one PDF with one log entry; steps reach records forward, backward and by chaining; every record is read as the person and one unreadable record refuses the run; the 2,000 cap counts the whole set; another site's set, template or record is refused; only managers change sets.
