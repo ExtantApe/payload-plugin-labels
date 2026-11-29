@@ -18,15 +18,19 @@ The print log keeps entries for 180 days by default (`log.keepDays`; 0 keeps the
 
 ## On its own, and with others
 
-This part is still the plan from [docs/design.md](docs/design.md).
+The pairings are still the plan from [docs/design.md](docs/design.md).
 
-**On its own:** Labels will work on any Payload site with no other plugin. You design labels in the admin from your own collections' fields, and print them from each document.
+**On its own:** Labels works on any Payload site with no other plugin. You design labels in the admin from your own collections' fields, and print them from each document.
+
+**Needs:** Payload `^3.80.0`, `@payloadcms/ui` `^3.80.0` and React `^19.0.0` as peer dependencies. No other EXTANT APE plugin is required.
 
 **Works with** (planned for 0.3, each through `config.custom.labels.providers`, with no import either way):
 - **Kitting:** ready-made labels for built units, supply lots and shelves.
 - **Restock:** a receiving label for each received order.
 - **Sample Kits:** kit bag, kit box, shipping box and lab batch labels. Its `adapters.labels` is already typed for this.
 - **OneTaxonomy:** offered through the same kind of adapter.
+
+**Color Theory:** no direct link. The template editor and print dialog use Payload's `--theme-*` colors, so they follow Color Theory's admin colors when its `applyToAdmin` option is on. Printed labels keep the colors you design.
 
 **Family:** Labels sits in the Fulfillment family, with Kitting, Restock, Sample Kits, Shipping, Scan, Wizards, Custody and Sequences, though the families are a working draft and Fulfillment is due to be split into different groups.
 
