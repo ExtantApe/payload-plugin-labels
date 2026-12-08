@@ -1,6 +1,6 @@
 /**
  * The contract other plugins and sites use to offer labels. Types only, no imports, so a provider can copy it or
- * import it without pulling in anything. Labels reads `config.custom.labels.providers` at request time.
+ * import it without pulling in anything. Labels will read `config.custom.labels.providers` at request time (planned for 0.3; 0.1.0 only passes it through).
  */
 import type { LabelElement, LabelMedia, LabelSize } from '../core/types.js'
 

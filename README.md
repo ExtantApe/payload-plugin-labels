@@ -18,7 +18,7 @@ The print log keeps entries for 180 days by default (`log.keepDays`; 0 keeps the
 
 ## On its own, and with others
 
-The pairings are still the plan from [docs/design.md](docs/design.md).
+The pairings are still the plan from [docs/design.md](docs/design.md). The registry shape is in [docs/contracts/label-providers.md](docs/contracts/label-providers.md).
 
 **On its own:** Labels works on any Payload site with no other plugin. You design labels in the admin from your own collections' fields, and print them from each document.
 
