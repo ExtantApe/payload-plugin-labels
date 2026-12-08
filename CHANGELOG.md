@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- README: corrected statements that no longer matched the code (the collections added, which documents get a print button, scope rules, which media a print uses, images, the install line and the config example). Tested: each changed claim was read against the source. Not-tested: the config example was not compiled.
+
 ## 0.1.0 (2026-11-20)
 
 First published version.
