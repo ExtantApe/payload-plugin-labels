@@ -6,11 +6,11 @@ Labels for Payload: design labels with field tokens in the admin, then print one
 
 ## Print log retention
 
-The print log keeps entries for 180 days by default (`log.keepDays`; 0 keeps them forever). Nothing deletes old entries on its own. Retention only runs when your site schedules `pruneLabelPrints(payload)`, for example as a Payload job or a cron call. If you don't schedule it, the log grows without limit.
+The print log keeps entries for 180 days by default (`log.keepDays`; 0 keeps them forever). Nothing deletes old entries on its own. To apply retention, call `pruneLabelPrints(payload)`, for example as a Payload job or a cron call. If logging is enabled and nothing prunes the log, it grows without limit.
 
 ## What it will do (the plan)
 
-- A label builder in the admin: pick the label size and the roll or sheet, then place text, barcodes, QR codes, images and lines. Field tokens such as `{{order.customer.name}}` fill them from the document, so labels always carry live data.
+- A label builder in the admin: pick the label size and the roll or sheet, then place text, barcodes, QR codes, images and lines. Field tokens such as `{{order.customer.name}}` fill them from the document when the value is available.
 - A "Print labels" menu on each document: print one label, a few, or every label that belongs to it, such as an order's box label and one label per kit.
 - Output as PDF for any printer: one label per page for thermal printers, or a sheet grid (Avery 5160 and others) with a start position for partly used sheets. ZPL for Zebra printers comes in 0.3.
 - Labels show only fields the person printing may read.
@@ -20,7 +20,7 @@ The print log keeps entries for 180 days by default (`log.keepDays`; 0 keeps the
 
 The pairings are still the plan from [docs/design.md](docs/design.md). The registry shape is in [docs/contracts/label-providers.md](docs/contracts/label-providers.md).
 
-**On its own:** Labels works on any Payload site with no other plugin. You design labels in the admin from your own collections' fields, and print them from documents in the collections you list in `collections`.
+**On its own:** Labels works on any Payload site with no other plugin. You design labels in the admin from your own collections' fields, and use `collections` to add print buttons to those collections.
 
 **Needs:** Payload `^3.80.0`, `@payloadcms/ui` `^3.80.0` and React `^19.0.0` as peer dependencies. No other EXTANT APE plugin is required.
 
@@ -77,9 +77,9 @@ You must set `access.manage` (who may change templates and media), `access.print
 
 The layout engine works on its own, with no Payload and no React: `import { layout, THERMAL_4X6 } from '@extantape/payload-plugin-labels/core'`. `layout(template, record, media)` returns the marks of one label in millimeters, plus warnings for missing values, text that does not fit and marks outside the label. Text width is estimated from character counts, so fitting is approximate.
 
-Printing: `POST /api/labels/print` with `{ "template": "<key or id>", "ids": ["<document id>"], "copies": 1 }` returns a PDF. Thermal media uses one label per page. Sheet media uses a grid. It needs a signed-in person with the `print` check (or, with no `print` check, the `manage` check), a scope when `scopeField` is set, a template in their scope, and read access to every document through Payload's own rules for that collection. If any document is missing or unreadable, nothing prints. A request over 2,000 labels (documents times copies) is refused with its count. When logging is enabled, each print writes one log entry with the template, collection, document ids, label count and who printed, and never the label text, plus the media key and, for sheets, the start slot (1 when none was given). If the log write fails, nothing is returned. The request's `media` takes priority, then the template's media. The 4 x 6 in thermal media is the fallback.
+Printing: `POST /api/labels/print` with `{ "template": "<key or id>", "ids": ["<document id>"], "copies": 1 }` returns a PDF. Thermal media uses one label per page. Sheet media uses a grid. It needs a signed-in person with the `print` check (or, with no `print` check, the `manage` check), a scope when `scopeField` is set, a template in their scope, and read access to every document through Payload's own rules for that collection. If any document is missing or unreadable, nothing prints. A request over 2,000 labels (documents times copies) is refused with its count. When logging is enabled, each print writes one log entry with the template, collection, document ids, label count and who printed, and never the label text, plus the media key (or the stored media's id if it has no key) and, for sheets, the start slot (1 when none was given). If the log write fails, nothing is returned. The request's `media` takes priority, then the template's media. The 4 x 6 in thermal media is the fallback.
 
-Output: `renderSvg(layoutResult)` (in `/core`) gives an SVG in millimeters for previews. `renderPdf([layoutResult, ...])` from `@extantape/payload-plugin-labels/pdf` gives a PDF with one label per page, each page the label's size. Both draw the same marks. Both draw a placeholder box for each image that has no loaded picture.
+Output: `renderSvg(layoutResult)` (in `/core`) gives an SVG in millimeters for previews. `renderPdf([layoutResult])` from `@extantape/payload-plugin-labels/pdf` gives a PDF with one label per page, each page the label's size. Both draw the same marks. Both draw a placeholder box for each image that has no loaded picture.
 
 ## Sets
 
@@ -95,7 +95,7 @@ A step starts from the starting record unless `from` names an earlier step (1 is
 
 A media `key` is optional. A real key must be unique across the whole collection, whatever the site, and cannot be a built-in media name. Saving a second media with the same key is refused with a plain message. An empty or blank key counts as no key, and any number of media can have none. The check is a read before the write, so two saves at the same instant could both pass. If you installed an earlier build, drop the old unique index on `key` in `label-media` (Mongo: `db['label-media'].dropIndex('key_1')`).
 
-Select all across pages: on a list view, select every row on the page. If more rows match the filter, the print dialog offers "Select all N matching". The request then carries `{ "template": "<key or id>", "match": { "collection": "orders", "where": { ... }, "sort": "-createdAt" } }` instead of `ids`. The server runs that filter as the person, so their read access decides what is found, and prints every match in the list's order. The 2,000-label cap applies to matches times copies and is checked before any document is read, with the same message as ids. `match` and `ids` cannot be sent together, `match` does not work with sets, and a filter that matches nothing is refused.
+Select all across pages: on a list view, select every row on the page. If more rows match the filter, the print dialog offers "Select all N matching". The request then carries `{ "template": "<key or id>", "match": { "collection": "orders", "where": { "id": { "exists": true } }, "sort": "-createdAt" } }` instead of `ids`. The server runs that filter as the person, so their read access decides what is found, and prints every match in the list's order. The 2,000-label cap applies to matches times copies and is checked before fetching the matching documents, with the same message as ids. `match` and `ids` cannot be sent together, `match` does not work with sets, and a filter that matches nothing is refused.
 
 Print a set with `POST /api/labels/print` and `{ "set": "<key or id>", "id": "<starting record id>", "copies": 1 }`. `media` and `start` work as they do for a template. Labels come out in step order. Every record is read as the person, and if any record the set reaches is missing or hidden from them, nothing prints. That includes a backward step where some matching records exist but the person may not read them. The 2,000-label cap counts every label in the set, copies included. When logging is enabled, the print log records the set with the starting record.
 
