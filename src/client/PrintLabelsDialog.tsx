@@ -27,11 +27,11 @@ const CSS = `
 .labels-dialog select,.labels-dialog input,.labels-dialog button,.labels-dialog a{font:inherit}
 .labels-dialog select,.labels-dialog input{padding:.4rem;min-height:2.25rem;width:100%;box-sizing:border-box}
 .labels-dialog button,.labels-dialog a.labels-link{padding:.45rem .9rem;min-height:2.25rem;min-width:2.25rem;cursor:pointer;display:inline-block;box-sizing:border-box}
-.labels-dialog :focus-visible,.labels-open:focus-visible{outline:3px solid #1d4ed8;outline-offset:2px}
+.labels-dialog :focus-visible,.labels-open:focus-visible{outline:3px solid var(--theme-text,#1d4ed8);outline-offset:2px}
 .labels-slots{display:grid;gap:4px}
-.labels-slot{border:1px solid #555;background:transparent;color:inherit;font-size:.8rem}
-.labels-slot[aria-checked="true"]{background:#1d4ed8;color:#fff;border-color:#1d4ed8}
-.labels-error{border:2px solid #b91c1c;padding:.5rem;color:#7f1d1d;background:#fee2e2}
+.labels-slot{border:1px solid var(--theme-elevation-500,#555);background:transparent;color:inherit;font-size:.8rem}
+.labels-slot[aria-checked="true"]{background:var(--theme-text,#1d4ed8);color:var(--theme-bg,#fff);border-color:var(--theme-text,#1d4ed8)}
+.labels-error{border:2px solid var(--theme-error-500,#b91c1c);padding:.5rem;color:var(--theme-error-800,#7f1d1d);background:var(--theme-error-100,#fee2e2)}
 `
 
 const errorText = async (r: Response): Promise<string> => {
