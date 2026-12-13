@@ -103,6 +103,16 @@ describe('scope isolation', () => {
   })
 })
 
+it('refuses updating or deleting an existing log entry even for its manager and the platform admin', async () => {
+  const collection = 'label-prints' as never
+  const entry = (await payload.find({ collection, ...as('alice') })).docs[0]!
+  for (const user of ['alice', 'root']) {
+    await expect(payload.update({ collection, id: entry.id, data: { labelCount: 99 } as never, ...as(user) })).rejects.toThrow()
+    await expect(payload.delete({ collection, id: entry.id, ...as(user) })).rejects.toThrow()
+  }
+  expect(await payload.findByID({ collection, id: entry.id, ...as('alice') })).toMatchObject({ labelCount: 2 })
+})
+
 describe('template elements are validated before they are stored', () => {
   const save = (elements: unknown, key: string) => payload.create({ collection: 'label-templates' as never, data: { ...tpl(key, t.a), elements } as never, ...as('alice') })
   const box = { type: 'box', x: 1, y: 1, width: 10, height: 10 }

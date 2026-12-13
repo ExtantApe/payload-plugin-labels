@@ -63,3 +63,47 @@ describe('the per-request image cap', () => {
     expect(f.looked).toEqual(['a'])
   })
 })
+
+describe('image sources', () => {
+  it("uses the caller's access before reading a private upload", async () => {
+    const user = { id: 'reader' }
+    const f = fakePayload()
+    const reads: unknown[] = []
+    const payload = {
+      ...f.payload,
+      findByID: async (args: { user?: unknown; overrideAccess?: boolean }) => {
+        reads.push(args)
+        if (args.user === user && args.overrideAccess === false) throw new Error('private upload')
+        return { filename: 'a.png', mimeType: 'image/png' }
+      },
+    }
+    const load = uploadLoader({ payload: payload as never, user, uploads: ['pics'] })
+    expect(await load('pics:a')).toMatch(/may not read it/)
+    expect(reads).toEqual([expect.objectContaining({ user, overrideAccess: false })])
+  })
+
+  it('refuses cloud storage, missing local folders and web addresses before looking up an upload', async () => {
+    const f = fakePayload()
+    const payload = {
+      ...f.payload,
+      collections: {
+        pics: { config: { upload: { staticDir: dir, disableLocalStorage: true } } },
+        missing: { config: { upload: {} } },
+      },
+    }
+    const load = uploadLoader({ payload: payload as never, user: {}, uploads: ['pics', 'missing'] })
+    expect(await load('pics:a')).toMatch(/does not store files on this server/)
+    expect(await load('missing:a')).toMatch(/does not store files on this server/)
+    for (const source of ['https://example.test/a.png', '//example.test/a.png']) {
+      expect(await load(source)).toMatch(/web address/)
+    }
+    expect(f.looked).toEqual([])
+  })
+
+  it('does not use directory components from an upload filename', async () => {
+    const f = fakePayload()
+    const payload = { ...f.payload, findByID: async () => ({ filename: '../unused/a.png', mimeType: 'image/png' }) }
+    const load = uploadLoader({ payload: payload as never, user: {}, uploads: ['pics'] })
+    expect(await load('a')).toEqual({ mime: 'image/png', data: new Uint8Array(pad(PNG)) })
+  })
+})
