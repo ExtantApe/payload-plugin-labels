@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-12)
+
+**Security release: yes. Host action: check your backward set steps.** A backward step now needs a single relationship field that points to the source collection, so a set that used a many-to-many or polymorphic field must be changed.
 
 - Select-all printing returns the full matching selection from the document read or refuses the request if it exceeds the label cap, even when more matches appear after the initial count.
 - Forward set steps read each polymorphic relationship from its own collection using the person's access. Each step's template still has to match the collection of every record it reaches.
