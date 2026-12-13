@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The print dialog follows Payload's admin theme.** Its focus ring, slot buttons, selected slot and error box now use Payload's `--theme-*` variables (text, background, `elevation-500`, `error-100`, `error-500`, `error-800`), so they follow light and dark mode and any admin theme such as Color Theory's. The old blue and red stay as the fallback when a variable is missing. The selected slot is now the theme's text color on its background instead of blue. Tested: one new test reads the dialog's styles for each mapping and for any bare color left. Not tested: the dialog in a real admin in both modes.
+
 ## 0.1.1 (2026-12-12)
 
 **Security release: yes. Host action: check your backward set steps.** A backward step now needs a single relationship field that points to the source collection, so a set that used a many-to-many or polymorphic field must be changed.

@@ -108,3 +108,11 @@ The media-key save race remains documented in the README. Enforcing uniqueness a
 - Covered: none yet.
 - Gaps added: none.
 - Gaps skipped (and why): none.
+
+## 2026-12-13: print dialog theme
+
+The dialog's colors moved from fixed blues and reds to Payload's `--theme-*` variables.
+
+**Gap added:** a dialog test reads the rendered styles, checks each mapping and its fallback, and that no bare color is left outside a fallback.
+
+**Skipped:** how the dialog looks in a real admin, light and dark. Nothing here measures contrast.

@@ -40,6 +40,22 @@ const openIt = async () => {
 const body = () => JSON.parse(String(calls.find((c) => c.url.endsWith('/labels/print'))!.init!.body))
 
 describe('print dialog', () => {
+  it('takes its colours from Payload’s admin theme, keeping the old colours as fallbacks', async () => {
+    await openIt()
+    const css = document.querySelector('style')?.textContent ?? ''
+    for (const piece of [
+      'outline:3px solid var(--theme-text,#1d4ed8)',
+      'border:1px solid var(--theme-elevation-500,#555)',
+      'background:var(--theme-text,#1d4ed8);color:var(--theme-bg,#fff);border-color:var(--theme-text,#1d4ed8)',
+      'border:2px solid var(--theme-error-500,#b91c1c)',
+      'color:var(--theme-error-800,#7f1d1d)',
+      'background:var(--theme-error-100,#fee2e2)',
+    ])
+      expect(css).toContain(piece)
+    // Only the dim behind the dialog stays a plain colour.
+    expect(css.match(/#[0-9a-f]{3,6}\b(?![^()]*\))/gi) ?? []).toEqual([])
+  })
+
   it('opens as a modal dialog with focus inside, closes on Escape and returns focus', async () => {
     const button = await openIt()
     const dlg = screen.getByRole('dialog')
