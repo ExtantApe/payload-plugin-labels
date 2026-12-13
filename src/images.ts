@@ -1,5 +1,6 @@
-import { open, stat } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { constants } from 'node:fs'
+import { open, realpath } from 'node:fs/promises'
+import { basename, isAbsolute, join, relative, sep } from 'node:path'
 
 import type { Payload } from 'payload'
 
@@ -50,17 +51,24 @@ export function uploadLoader(args: { payload: Payload; user: unknown; uploads: s
     if (typeof doc.filename !== 'string' || !doc.filename) return 'That image has no file.'
     // The size is checked before the file is read, so a huge upload never reaches memory. A relative staticDir is
     // resolved against the server's working folder.
-    const file = join(staticDir, basename(doc.filename))
-    const size = (await stat(file)).size
-    if (size > MAX_IMAGE_BYTES) return `That image is larger than ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`
-    if (total + size > cap) {
-      full = true
-      return overCap
+    const folder = await realpath(staticDir)
+    const file = await realpath(join(folder, basename(doc.filename)))
+    const within = relative(folder, file)
+    if (!within || within === '..' || within.startsWith(`..${sep}`) || isAbsolute(within)) {
+      return 'That image file is outside the upload folder.'
     }
-    total += size
-    const handle = await open(file, 'r')
+    const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     let data: Uint8Array
     try {
+      const info = await handle.stat()
+      if (!info.isFile()) return 'That image is not a regular file.'
+      const { size } = info
+      if (size > MAX_IMAGE_BYTES) return `That image is larger than ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`
+      if (total + size > cap) {
+        full = true
+        return overCap
+      }
+      total += size
       const buf = Buffer.alloc(size)
       const { bytesRead } = await handle.read(buf, 0, size, 0)
       data = new Uint8Array(buf.subarray(0, bytesRead))

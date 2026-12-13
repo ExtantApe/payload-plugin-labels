@@ -38,15 +38,6 @@ async function readMany(payload: Payload, user: unknown, collection: string, ids
   return unique.map((i) => ({ collection, doc: byId.get(i)! }))
 }
 
-/** The collection a relationship field points at. Polymorphic fields are read from the value itself. */
-function target(payload: Payload, collection: string, name: string, value: unknown): string | undefined {
-  const field = payload.collections[collection as never]?.config.flattenedFields.find((f) => f.name === name) as { type?: string; relationTo?: string | string[] } | undefined
-  if (!field || field.type !== 'relationship') return undefined
-  if (typeof field.relationTo === 'string') return field.relationTo
-  const v = Array.isArray(value) ? value[0] : value
-  return v && typeof v === 'object' && typeof (v as { relationTo?: unknown }).relationTo === 'string' ? (v as { relationTo: string }).relationTo : undefined
-}
-
 async function forward(payload: Payload, user: unknown, from: Item[], path: string): Promise<Item[]> {
   const parts = path.split('.')
   if (parts.length > MAX_PATH || parts.some((p) => !p)) throw new Refusal(422, `The path "${path}" is not valid. Use up to ${MAX_PATH} relationship fields, joined with dots.`)
@@ -55,11 +46,20 @@ async function forward(payload: Payload, user: unknown, from: Item[], path: stri
     const next = new Map<string, { collection: string; id: string | number }>()
     for (const it of current) {
       const value = it.doc[part]
-      const to = target(payload, it.collection, part, value)
-      if (!to) throw new Refusal(422, `"${part}" is not a relationship field on ${it.collection}.`)
+      const field = payload.collections[it.collection as never]?.config.flattenedFields.find((f) => f.name === part)
+      if (field?.type !== 'relationship') throw new Refusal(422, `"${part}" is not a relationship field on ${it.collection}.`)
       for (const v of Array.isArray(value) ? value : [value]) {
-        const inner = v && typeof v === 'object' && 'relationTo' in (v as object) ? (v as { value?: unknown }).value : v
-        const id = idOf(inner)
+        if (v == null) continue
+        let to = field.relationTo
+        let id = idOf(v)
+        if (Array.isArray(to)) {
+          const item = v as { relationTo?: unknown; value?: unknown }
+          if (typeof item.relationTo !== 'string' || !to.includes(item.relationTo)) {
+            throw new Refusal(422, `"${part}" has an invalid relationship target on ${it.collection}.`)
+          }
+          to = item.relationTo
+          id = idOf(item.value)
+        }
         if (id !== undefined) next.set(`${to}:${String(id)}`, { collection: to, id })
       }
     }
@@ -72,8 +72,12 @@ async function forward(payload: Payload, user: unknown, from: Item[], path: stri
 }
 
 async function backward(payload: Payload, user: unknown, from: Item[], collection: string, field: string, limit: number): Promise<Item[]> {
-  if (!payload.collections[collection as never]) throw new Refusal(422, `This set looks in ${collection}, which does not exist.`)
-  if (!payload.collections[collection as never]?.config.flattenedFields.some((f) => f.name === field && f.type === 'relationship')) throw new Refusal(422, `"${field}" is not a relationship field on ${collection}.`)
+  const config = payload.collections[collection as never]?.config
+  if (!config) throw new Refusal(422, `This set looks in ${collection}, which does not exist.`)
+  const relationship = config.flattenedFields.find((f) => f.name === field)
+  if (relationship?.type !== 'relationship' || relationship.hasMany || typeof relationship.relationTo !== 'string' || from.some((it) => it.collection !== relationship.relationTo)) {
+    throw new Refusal(422, `"${field}" on ${collection} must be a plain relationship to the source collection.`)
+  }
   const out = new Map<string, Item>()
   for (const it of from) {
     const where = { [field]: { equals: (it.doc as { id: unknown }).id } }

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -39,6 +39,7 @@ describe('image output', () => {
 let payload: Payload
 let mongo: MongoMemoryReplSet
 let dir: string
+let root: string
 const ids: Record<string, string | number> = {}
 const post = async (body: unknown) => {
   const ep = payload.config.endpoints.find((e) => e.path === '/labels/print')!
@@ -48,7 +49,9 @@ const fakeUpload = (name: string, data: Buffer, mimetype: string) => payload.cre
 
 beforeAll(async () => {
   mongo = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } })
-  dir = mkdtempSync(join(tmpdir(), 'labels-pics-'))
+  root = mkdtempSync(join(tmpdir(), 'labels-pics-'))
+  dir = join(root, 'uploads')
+  mkdirSync(dir)
   payload = await getPayload({
     config: await buildConfig({
       secret: 'test-secret-not-for-production',
@@ -87,10 +90,28 @@ beforeAll(async () => {
 afterAll(async () => {
   await payload?.db.destroy?.()
   await mongo?.stop()
-  if (dir) rmSync(dir, { recursive: true, force: true })
+  if (root) rmSync(root, { recursive: true, force: true })
 })
 
 describe('images on the print endpoint', () => {
+  it('uses a placeholder for an upload symlink pointing outside the upload folder', async () => {
+    const upload = (await fakeUpload('linked.png', PNG, 'image/png')) as unknown as { id: string | number; filename: string }
+    const key = 'linked-image'
+    await payload.create({ collection: 'label-templates' as never, data: { name: key, key, collection: 'orders', width: 60, height: 30, elements: tpl(`pics:${upload.id}`).elements } as never })
+    const outside = mkdtempSync(join(root, 'uploads-outside-'))
+    const file = join(dir, upload.filename)
+    const target = join(outside, upload.filename)
+    try {
+      renameSync(file, target)
+      symlinkSync(target, file)
+      const r = await post({ template: key, ids: [ids.order] })
+      expect(r.status).toBe(200)
+      expect(Buffer.from(await r.arrayBuffer()).toString('latin1')).not.toContain('/Subtype /Image')
+    } finally {
+      rmSync(file, { force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
   it('prints an allowed upload the person can read into the PDF', async () => {
     const r = await post({ template: 'with-pic', ids: [ids.order] })
     expect(r.status).toBe(200)
