@@ -4,7 +4,7 @@ import { buildConfig, getPayload, type Payload } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { ALL_SCOPES, labelsPlugin, MAX_LABELS } from '../src/index.js'
-import { findTemplate } from '../src/print.js'
+import { findTemplate, printEndpoint } from '../src/print.js'
 
 /** Two made-up sites. Orders are readable only by users of their own site, so the print route must follow that. */
 let payload: Payload
@@ -112,6 +112,66 @@ describe('POST /labels/print', () => {
     expect((await post('alice', { template: 'a-box', ids: [] })).status).toBe(400)
     expect((await post('alice', { template: 'a-box', ids: [orders.a1], copies: 0 })).status).toBe(400)
     expect((await post('alice', { template: 'a-box', ids: [orders.a1], copies: 1.5 })).status).toBe(400)
+  })
+  it('withholds the PDF when the print log cannot be written', async () => {
+    const writes: unknown[] = []
+    const fake = {
+      collections: { orders: {} },
+      find: async ({ collection }: { collection: string }) => ({
+        docs: collection === 'label-templates'
+          ? [{ id: 'tpl', key: 'box', collection: 'orders', width: 60, height: 30, elements: [] }]
+          : [{ id: 'order' }],
+      }),
+      create: async (args: unknown) => {
+        writes.push(args)
+        throw new Error('log unavailable')
+      },
+    }
+    const ep = printEndpoint({
+      slugs: { templates: 'label-templates', prints: 'label-prints', media: 'label-media', sets: 'label-sets' },
+      mayPrint: async () => true, scope: async () => ({ all: true }), uploads: [], log: true,
+    })
+    const r = (await ep.handler({
+      payload: fake, user: { id: '1' }, json: async () => ({ template: 'box', ids: ['order'] }),
+    } as never)) as Response
+    expect(writes).toEqual([expect.objectContaining({ collection: 'label-prints', overrideAccess: true })])
+    expect(r.status).toBe(500)
+    expect(r.headers.get('content-type')).toContain('application/json')
+    expect(await r.json()).toMatchObject({ message: expect.stringMatching(/log could not be written/) })
+  })
+  it('refuses invalid JSON and unusable templates without reading orders or writing a log', async () => {
+    const calls: string[] = []
+    const template = { id: 'tpl', collection: 'orders', width: 60, height: 30, elements: [] }
+    const fake = {
+      collections: { orders: {} },
+      find: async ({ collection }: { collection: string }) => {
+        calls.push(collection)
+        return { docs: [stored] }
+      },
+      create: async () => { calls.push('create') },
+    }
+    const ep = printEndpoint({
+      slugs: { templates: 'label-templates', prints: 'label-prints', media: 'label-media', sets: 'label-sets' },
+      mayPrint: async () => true, scope: async () => ({ all: true }), uploads: [], log: true,
+    })
+    const ask = async (json: () => Promise<unknown>) =>
+      (await ep.handler({ payload: fake, user: { id: '1' }, json } as never)) as Response
+    const invalid = await ask(async () => { throw new SyntaxError('bad JSON') })
+    expect(invalid.status).toBe(400)
+    expect(calls).toEqual([])
+    let stored: object
+    for (const [doc, status, message] of [
+      [{ ...template, active: false }, 403, /may not use it/],
+      [{ ...template, width: 0 }, 422, /not complete/],
+      [{ ...template, elements: null }, 422, /not complete/],
+      [{ ...template, collection: 'removed' }, 422, /does not exist/],
+    ] as const) {
+      stored = doc
+      const r = await ask(async () => ({ template: 'box', ids: ['order'] }))
+      expect(r.status).toBe(status)
+      expect(await r.json()).toMatchObject({ message: expect.stringMatching(message) })
+    }
+    expect(calls).toEqual(Array.from({ length: 4 }, () => 'label-templates'))
   })
   it('the log cannot be written through the API', async () => {
     await expect(payload.create({ collection: 'label-prints' as never, data: { collection: 'orders', tenant: t.a } as never, user: { collection: 'users', ...u.alice } as never, overrideAccess: false })).rejects.toThrow()

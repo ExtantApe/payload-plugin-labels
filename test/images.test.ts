@@ -155,6 +155,30 @@ describe('pruneLabelPrints', () => {
     expect(await pruneLabelPrints(payload)).toBe(1) // the plugin default is 180 days
     expect(await count()).toBe(start + 1)
   })
+  it('asks for entries strictly older than the configured cutoff and reports bulk delete errors', async () => {
+    const now = new Date('2026-12-12T12:00:00Z')
+    const cutoff = new Date(now.getTime() - day).toISOString()
+    const errors: string[] = []
+    const queries: unknown[] = []
+    const fake = {
+      config: { custom: { labels: { options: { log: { keepDays: 1 } } } } },
+      collections: { 'label-prints': {} },
+      logger: { error: (msg: string) => errors.push(msg) },
+      delete: async (args: unknown) => {
+        queries.push(args)
+        return { docs: [{ id: 'older' }], errors: [{ id: 'failed' }] }
+      },
+    }
+    expect(await pruneLabelPrints(fake as never, { now })).toBe(1)
+    expect(queries).toEqual([{ collection: 'label-prints', where: { createdAt: { less_than: cutoff } }, overrideAccess: true }])
+    expect(errors).toEqual([expect.stringMatching(/1 print-log entries could not be deleted/)])
+  })
+
+  it('does not try to delete when the print log is disabled', async () => {
+    const fake = { config: {}, collections: {} }
+    expect(await pruneLabelPrints(fake as never)).toBe(0)
+  })
+
   it('keeps everything for a setting that is not a whole number of days', async () => {
     const start = await count()
     await make(400)

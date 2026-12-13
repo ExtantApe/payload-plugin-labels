@@ -4,7 +4,7 @@ import { buildConfig, getPayload, type Payload } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { labelsPlugin, MAX_LABELS } from '../src/index.js'
-import { Refusal, resolveSet } from '../src/sets.js'
+import { Refusal, resolveSet, type SetDoc } from '../src/sets.js'
 
 /** Two made-up sites. Orders, kits and batches belong to a site; a kit can be marked hidden, which its readers may not see. */
 let payload: Payload
@@ -229,5 +229,37 @@ describe('the label-sets collection', () => {
     const keys = (await payload.find({ collection: 'label-sets' as never, limit: 50, ...as('bob') })).docs.map((d) => (d as unknown as { key: string }).key)
     expect(keys).not.toContain('order-all')
     expect(keys).toContain('b-set')
+  })
+})
+
+describe('stored set definitions', () => {
+  it('refuses invalid steps and relationship paths before reaching other records', async () => {
+    const reads: string[] = []
+    const fake = {
+      collections: { orders: { config: { flattenedFields: [{ name: 'code', type: 'text' }] } } },
+      find: async ({ collection }: { collection: string }) => {
+        reads.push(collection)
+        return { docs: [{ id: 'order', code: 'A1' }] }
+      },
+    }
+    const base = { id: 'set', collection: 'orders' }
+    const cases: Array<[SetDoc, RegExp]> = [
+      [{ ...base, collection: 'missing' }, /collection that does not exist/],
+      [{ ...base, steps: [] }, /has no steps/],
+      [{ ...base, steps: [{ from: 1 }] }, /earlier step/],
+      [{ ...base, steps: [{ via: 'forward' }] }, /needs a relationship path/],
+      [{ ...base, steps: [{ via: 'forward', field: 'a.b.c.d.e' }] }, /up to 4/],
+      [{ ...base, steps: [{ via: 'forward', field: 'code' }] }, /not a relationship field/],
+      [{ ...base, steps: [{ via: 'backward' }] }, /needs a collection and a field/],
+      [{ ...base, steps: [{ via: 'backward', collection: 'missing', field: 'order' }] }, /which does not exist/],
+      [{ ...base, steps: [{ via: 'backward', collection: 'orders', field: 'code' }] }, /plain relationship/],
+      [{ ...base, steps: [{ via: 'unknown' as never }] }, /unknown way/],
+    ]
+    for (const [set, message] of cases) {
+      await expect(resolveSet(fake as never, {}, set, 'order', 10, () => new Refusal(413, 'Too many'))).rejects.toMatchObject({
+        status: 422, message: expect.stringMatching(message),
+      })
+    }
+    expect(reads).toEqual(Array.from({ length: cases.length - 2 }, () => 'orders'))
   })
 })

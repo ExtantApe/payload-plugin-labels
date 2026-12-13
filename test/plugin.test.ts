@@ -76,6 +76,34 @@ describe('labelsPlugin', () => {
     expect(f).toContain('tenant')
     await expect(build({ ...closed, scopeField: 'tenant', scopeCollection: 'tenants' })).rejects.toThrow(/scopeOf/)
   })
+  it('refuses printing when an explicit print check denies, throws or returns a truthy non-boolean', async () => {
+    for (const print of [() => false, () => { throw new Error('boom') }, (() => 1) as never]) {
+      const c = await build({ access: { manage: () => true, print } })
+      expect((await printAs(c, { id: '1' })).status).toBe(403)
+      expect(await call(col(c, 'label-templates').read, { id: '1' })).toBe(true)
+    }
+  })
+  it('refuses scoped reads, writes and printing when scopeOf throws', async () => {
+    const c = await build({
+      access: { manage: () => true },
+      scopeField: 'tenant',
+      scopeCollection: 'tenants',
+      scopeOf: async () => { throw new Error('scope unavailable') },
+    })
+    const user = { id: '1' }
+    for (const slug of ['label-templates', 'label-media', 'label-sets', 'label-prints']) {
+      const access = col(c, slug)
+      for (const op of ['read', 'create', 'update', 'delete'] as const) {
+        expect(await (access[op] as (args: object) => unknown)({ req: { user }, data: { tenant: 'a' } }), slug + '.' + op).toBe(false)
+      }
+    }
+    const r = await printAs(c, user)
+    expect(r.status).toBe(403)
+    expect(await r.json()).toMatchObject({ message: expect.stringMatching(/not set up for any site/) })
+  })
+  it('requires a scope collection even when scopeOf is set', async () => {
+    await expect(build({ ...closed, scopeField: 'tenant', scopeOf: () => 'a' })).rejects.toThrow(/scopeCollection/)
+  })
   it('can switch the log off, and keeps providers other plugins added', async () => {
     const c = await build({ ...closed, log: { enabled: false } }, { custom: { labels: { providers: { kitting: { name: 'Kitting' } } } } })
     expect(slugs(c)).not.toContain('label-prints')

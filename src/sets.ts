@@ -29,10 +29,16 @@ type Payload = PayloadRequest['payload']
 const idOf = (v: unknown): string | number | undefined => (v && typeof v === 'object' ? (v as { id?: string | number }).id : typeof v === 'string' || typeof v === 'number' ? v : undefined)
 const MAX_PATH = 4
 
+// Payload throws its own Forbidden when a collection refuses read outright. Answer it like any other hidden record.
+const hiddenRead = (e: unknown): never => {
+  if ((e as { status?: number } | null)?.status === 403) throw new Refusal(403, 'One or more records in this set do not exist or you may not read them. Nothing was printed.')
+  throw e
+}
+
 async function readMany(payload: Payload, user: unknown, collection: string, ids: Array<string | number>): Promise<Item[]> {
   const unique = [...new Set(ids.map(String))]
   if (!unique.length) return []
-  const res = await payload.find({ collection: collection as never, where: { id: { in: unique } } as never, limit: unique.length, pagination: false, user, overrideAccess: false, depth: 3 } as never)
+  const res = await payload.find({ collection: collection as never, where: { id: { in: unique } } as never, limit: unique.length, pagination: false, user, overrideAccess: false, depth: 3 } as never).catch(hiddenRead)
   if (res.docs.length !== unique.length) throw new Refusal(403, 'One or more records in this set do not exist or you may not read them. Nothing was printed.')
   const byId = new Map(res.docs.map((d) => [String((d as { id: unknown }).id), d as unknown as Record<string, unknown>]))
   return unique.map((i) => ({ collection, doc: byId.get(i)! }))
@@ -81,7 +87,7 @@ async function backward(payload: Payload, user: unknown, from: Item[], collectio
   const out = new Map<string, Item>()
   for (const it of from) {
     const where = { [field]: { equals: (it.doc as { id: unknown }).id } }
-    const readable = await payload.find({ collection: collection as never, where: where as never, limit: limit + 1, user, overrideAccess: false, depth: 3 } as never)
+    const readable = await payload.find({ collection: collection as never, where: where as never, limit: limit + 1, user, overrideAccess: false, depth: 3 } as never).catch(hiddenRead)
     // A filtered read hides records without saying so. Compare with the real count and refuse if any are hidden.
     // This costs a find plus a count per source record. One query over all sources would be cheaper, but it
     // would lose the print order (records grouped by source) and the early stop at the limit, so it stays per record.
