@@ -28,6 +28,16 @@ Newest first.
 - Gaps skipped (and why): Payload routing, database engine rules and React hook internals belong to their frameworks. Trivial getters and duplicate assertions on shared handlers add little. Future work in the decisions includes ZPL, dragging, remembered media and provider adapters. Package keywords, licensing, the install line and the kit examples are docs or metadata. The config example was checked against the source. It was not compiled. Cleanup review: database tests stop their own Mongo replicas and destroy their own connections. Image tests remove only their own temp folders. DOM tests unmount and undo the fetch stub. The dialog tests leave two URL method stubs and a body tabindex in their test environment. Serial cleanup can leave a replica or folder if an earlier cleanup operation throws. Mongo may cache its downloaded binary. No test resources were created or checked at runtime in this checkout.
 - Bigger gaps for the lead: Forward set steps use the first target collection for all items in a polymorphic array. Media key checks can race, as the README says. Add integration coverage for hidden field content in PDF bytes, existing private uploads against MongoDB, PDF content and order, JPEG rendering, SQL IDs, changing media, and real admin and printer behavior. Source review also raised findings that went to the maintainer privately; they are not listed here.
 
+## 2026-12-12: audit fixes
+
+Gaps added
+
+- `test/select-all.test.ts` covers a stale count at the print endpoint in “never prints a partial selection when the match count is stale”.
+- `test/sets.test.ts` covers mixed collection targets, access and template compatibility in “reads each polymorphic array item from its own collection with the reader’s access”. It covers backward field validation in “allows a plain backward relationship and refuses unsupported backward fields”.
+- `test/images.test.ts` covers the endpoint placeholder in “uses a placeholder for an upload symlink pointing outside the upload folder”. `test/images-cap.test.ts` covers loader behavior in “uses the basename of a nested upload filename and refuses a directory”.
+
+The media-key save race remains documented in the README. Enforcing uniqueness across overlapping writes requires a write-side guarantee.
+
 ## 2026-11-22: media keys, select all across pages and the print log (0.1.0)
 
 - Promises: a media key is unique within its scope (site or shared), preset names are refused, a blank key is no key and many records may have none, and moving a record refuses only a clash; select all prints every matching document past the first page, only ones the person can read, never another site's, under the same cap as ids and with the list's filter and order, refusing sorts or filters on unreadable fields; the print log records the media and start slot.

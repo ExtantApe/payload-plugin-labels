@@ -42,6 +42,8 @@ beforeAll(async () => {
             { name: 'code', type: 'text' },
             { name: 'hidden', type: 'checkbox' },
             { name: 'order', type: 'relationship', relationTo: 'orders' },
+            { name: 'orders', type: 'relationship', relationTo: 'orders', hasMany: true },
+            { name: 'related', type: 'relationship', relationTo: ['orders', 'batches'], hasMany: true },
             { name: 'batch', type: 'relationship', relationTo: 'batches' },
             { name: 'tenant', type: 'relationship', relationTo: 'tenants' },
           ],
@@ -70,6 +72,7 @@ beforeAll(async () => {
   const tBatch = await tpl('a-batch', 'batches', 'a')
   const bKit = await tpl('b-kit', 'kits', 'b')
   id.tKit = tKit
+  id.tOrder = tOrder
 
   id.batchA = (await create('batches', { code: 'BA1', tenant: t.a })).id
   id.batchB = (await create('batches', { code: 'BB1', tenant: t.b })).id
@@ -167,6 +170,45 @@ describe('print sets', () => {
     expect((await post('alice', { set: 'order-all', template: 'a-kit', id: id.order1 })).status).toBe(400)
     expect((await post('alice', { set: 'nope', id: id.order1 })).status).toBe(403)
   })
+
+  it('reads each polymorphic array item from its own collection with the reader’s access', async () => {
+    const step = { template: id.tOrder, via: 'forward', field: 'related' } as const
+    const set = await create('label-sets', { name: 'Related', key: 'related', collection: 'kits', tenant: t.a, steps: [step] })
+    const kit = (batch: string | number | undefined) => create('kits', {
+      code: 'Mixed', tenant: t.a,
+      related: [{ relationTo: 'orders', value: id.order1 }, { relationTo: 'batches', value: batch }],
+    })
+    const visible = await kit(id.batchA)
+    const hidden = await kit(id.batchB)
+    const runs = await resolveSet(payload, asUser('alice'), { id: set.id, collection: 'kits', steps: [step] }, visible.id, MAX_LABELS, () => new Refusal(413, 'Too many labels.'))
+    expect(runs[0]?.items.map(({ collection, doc }) => [collection, doc.id])).toEqual([
+      ['orders', id.order1], ['batches', id.batchA],
+    ])
+    const before = (await logs()).length
+    const mixed = await post('alice', { set: 'related', id: visible.id })
+    expect(mixed.status).toBe(422)
+    expect(((await mixed.json()) as { message: string }).message).toContain('a step of this set reaches batches')
+    expect((await post('alice', { set: 'related', id: hidden.id })).status).toBe(403)
+    expect((await logs()).length).toBe(before)
+  })
+
+  it('allows a plain backward relationship and refuses unsupported backward fields', async () => {
+    const ok = await post('alice', { set: 'kits-only', id: id.order1 })
+    expect(ok.status).toBe(200)
+    expect(ok.headers.get('X-Label-Count')).toBe('2')
+    const before = (await logs()).length
+    for (const field of ['related', 'orders', 'code', 'batch']) {
+      const key = `backward-${field}`
+      await create('label-sets', {
+        name: key, key, collection: 'orders', tenant: t.a,
+        steps: [{ template: id.tKit, via: 'backward', collection: 'kits', field }],
+      })
+      const r = await post('alice', { set: key, id: id.order1 })
+      expect(r.status, field).toBe(422)
+      expect(((await r.json()) as { message: string }).message).toContain('plain relationship')
+    }
+    expect((await logs()).length).toBe(before)
+  })
 })
 
 describe('the label-sets collection', () => {
@@ -210,7 +252,7 @@ describe('stored set definitions', () => {
       [{ ...base, steps: [{ via: 'forward', field: 'code' }] }, /not a relationship field/],
       [{ ...base, steps: [{ via: 'backward' }] }, /needs a collection and a field/],
       [{ ...base, steps: [{ via: 'backward', collection: 'missing', field: 'order' }] }, /which does not exist/],
-      [{ ...base, steps: [{ via: 'backward', collection: 'orders', field: 'code' }] }, /not a relationship field/],
+      [{ ...base, steps: [{ via: 'backward', collection: 'orders', field: 'code' }] }, /plain relationship/],
       [{ ...base, steps: [{ via: 'unknown' as never }] }, /unknown way/],
     ]
     for (const [set, message] of cases) {

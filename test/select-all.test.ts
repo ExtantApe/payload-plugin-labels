@@ -60,6 +60,21 @@ afterAll(async () => {
 })
 
 describe('POST /labels/print with match (select all across pages)', () => {
+  it('never prints a partial selection when the match count is stale', async () => {
+    const before = await logCount()
+    const count = vi.spyOn(payload, 'count').mockResolvedValueOnce({ totalDocs: 1 })
+    try {
+      const r = await post('alice', { template: 'a-small', copies: 81, match: match() })
+      expect(r.status).toBe(413)
+      expect(await message(r)).toContain('One request prints at most')
+      expect(await logCount()).toBe(before)
+      const ok = await post('alice', { template: 'a-small', match: match() })
+      expect(ok.status).toBe(200)
+      expect(pages(new Uint8Array(await ok.arrayBuffer()))).toBe(25)
+    } finally {
+      count.mockRestore()
+    }
+  })
   it('prints every matching document, past the first admin page, and only the ones the person can read', async () => {
     const r = await post('alice', { template: 'a-small', match: match() })
     expect(r.status).toBe(200)

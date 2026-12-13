@@ -137,8 +137,8 @@ export const printEndpoint = (deps: PrintDeps): Endpoint => ({
             const n = (await payload.count({ collection: tpl.collection as never, ...(filter.where ? { where: filter.where as never } : {}), user, overrideAccess: false })).totalDocs
             if (n === 0) return refuse(422, 'No documents match that filter, so there is nothing to print.')
             if (n * copies > MAX_LABELS) return refuse(413, `That is ${n * copies} labels. One request prints at most ${MAX_LABELS}.`)
-            const found = await payload.find({ ...query, limit: Math.min(n, MAX_LABELS) + 1, pagination: false, depth: 3 })
-            // The set can change between the count and the read. Check again so the cap holds for what prints.
+            // The count can be stale. Read through the label cap plus one so a burst cannot truncate a successful run.
+            const found = await payload.find({ ...query, limit: Math.floor(MAX_LABELS / copies) + 1, pagination: false, depth: 3 })
             if (found.docs.length * copies > MAX_LABELS) return refuse(413, `That is ${found.docs.length * copies} labels. One request prints at most ${MAX_LABELS}.`)
             if (!found.docs.length) return refuse(422, 'No documents match that filter, so there is nothing to print.')
             ids = found.docs.map((d) => String((d as { id: unknown }).id))

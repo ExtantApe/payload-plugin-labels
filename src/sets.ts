@@ -29,22 +29,19 @@ type Payload = PayloadRequest['payload']
 const idOf = (v: unknown): string | number | undefined => (v && typeof v === 'object' ? (v as { id?: string | number }).id : typeof v === 'string' || typeof v === 'number' ? v : undefined)
 const MAX_PATH = 4
 
+// Payload throws its own Forbidden when a collection refuses read outright. Answer it like any other hidden record.
+const hiddenRead = (e: unknown): never => {
+  if ((e as { status?: number } | null)?.status === 403) throw new Refusal(403, 'One or more records in this set do not exist or you may not read them. Nothing was printed.')
+  throw e
+}
+
 async function readMany(payload: Payload, user: unknown, collection: string, ids: Array<string | number>): Promise<Item[]> {
   const unique = [...new Set(ids.map(String))]
   if (!unique.length) return []
-  const res = await payload.find({ collection: collection as never, where: { id: { in: unique } } as never, limit: unique.length, pagination: false, user, overrideAccess: false, depth: 3 } as never)
+  const res = await payload.find({ collection: collection as never, where: { id: { in: unique } } as never, limit: unique.length, pagination: false, user, overrideAccess: false, depth: 3 } as never).catch(hiddenRead)
   if (res.docs.length !== unique.length) throw new Refusal(403, 'One or more records in this set do not exist or you may not read them. Nothing was printed.')
   const byId = new Map(res.docs.map((d) => [String((d as { id: unknown }).id), d as unknown as Record<string, unknown>]))
   return unique.map((i) => ({ collection, doc: byId.get(i)! }))
-}
-
-/** The collection a relationship field points at. Polymorphic fields are read from the value itself. */
-function target(payload: Payload, collection: string, name: string, value: unknown): string | undefined {
-  const field = payload.collections[collection as never]?.config.flattenedFields.find((f) => f.name === name) as { type?: string; relationTo?: string | string[] } | undefined
-  if (!field || field.type !== 'relationship') return undefined
-  if (typeof field.relationTo === 'string') return field.relationTo
-  const v = Array.isArray(value) ? value[0] : value
-  return v && typeof v === 'object' && typeof (v as { relationTo?: unknown }).relationTo === 'string' ? (v as { relationTo: string }).relationTo : undefined
 }
 
 async function forward(payload: Payload, user: unknown, from: Item[], path: string): Promise<Item[]> {
@@ -55,11 +52,20 @@ async function forward(payload: Payload, user: unknown, from: Item[], path: stri
     const next = new Map<string, { collection: string; id: string | number }>()
     for (const it of current) {
       const value = it.doc[part]
-      const to = target(payload, it.collection, part, value)
-      if (!to) throw new Refusal(422, `"${part}" is not a relationship field on ${it.collection}.`)
+      const field = payload.collections[it.collection as never]?.config.flattenedFields.find((f) => f.name === part)
+      if (field?.type !== 'relationship') throw new Refusal(422, `"${part}" is not a relationship field on ${it.collection}.`)
       for (const v of Array.isArray(value) ? value : [value]) {
-        const inner = v && typeof v === 'object' && 'relationTo' in (v as object) ? (v as { value?: unknown }).value : v
-        const id = idOf(inner)
+        if (v == null) continue
+        let to = field.relationTo
+        let id = idOf(v)
+        if (Array.isArray(to)) {
+          const item = v as { relationTo?: unknown; value?: unknown }
+          if (typeof item.relationTo !== 'string' || !to.includes(item.relationTo)) {
+            throw new Refusal(422, `"${part}" has an invalid relationship target on ${it.collection}.`)
+          }
+          to = item.relationTo
+          id = idOf(item.value)
+        }
         if (id !== undefined) next.set(`${to}:${String(id)}`, { collection: to, id })
       }
     }
@@ -72,12 +78,16 @@ async function forward(payload: Payload, user: unknown, from: Item[], path: stri
 }
 
 async function backward(payload: Payload, user: unknown, from: Item[], collection: string, field: string, limit: number): Promise<Item[]> {
-  if (!payload.collections[collection as never]) throw new Refusal(422, `This set looks in ${collection}, which does not exist.`)
-  if (!payload.collections[collection as never]?.config.flattenedFields.some((f) => f.name === field && f.type === 'relationship')) throw new Refusal(422, `"${field}" is not a relationship field on ${collection}.`)
+  const config = payload.collections[collection as never]?.config
+  if (!config) throw new Refusal(422, `This set looks in ${collection}, which does not exist.`)
+  const relationship = config.flattenedFields.find((f) => f.name === field)
+  if (relationship?.type !== 'relationship' || relationship.hasMany || typeof relationship.relationTo !== 'string' || from.some((it) => it.collection !== relationship.relationTo)) {
+    throw new Refusal(422, `"${field}" on ${collection} must be a plain relationship to the source collection.`)
+  }
   const out = new Map<string, Item>()
   for (const it of from) {
     const where = { [field]: { equals: (it.doc as { id: unknown }).id } }
-    const readable = await payload.find({ collection: collection as never, where: where as never, limit: limit + 1, user, overrideAccess: false, depth: 3 } as never)
+    const readable = await payload.find({ collection: collection as never, where: where as never, limit: limit + 1, user, overrideAccess: false, depth: 3 } as never).catch(hiddenRead)
     // A filtered read hides records without saying so. Compare with the real count and refuse if any are hidden.
     // This costs a find plus a count per source record. One query over all sources would be cheaper, but it
     // would lose the print order (records grouped by source) and the early stop at the limit, so it stays per record.

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Select-all printing returns the full matching selection from the document read or refuses the request if it exceeds the label cap, even when more matches appear after the initial count.
+- Forward set steps read each polymorphic relationship from its own collection using the person's access. Each step's template still has to match the collection of every record it reaches.
+- Backward set steps require a single relationship field that points to the source collection. Unsupported fields are refused when the set is printed.
+- Image uploads must resolve to regular files inside the upload folder. An image that resolves outside the folder prints as a placeholder.
+- A collection that refuses all reads, reached by a polymorphic or backward set step, now answers with the plugin's own 403 refusal.
+- Host action: none.
+
 - README: corrected statements that no longer matched the code (the collections added, which documents get a print button, scope rules, which media a print uses, images, the install line and the config example). Tested: each changed claim was read against the source. Not-tested: the config example was not compiled.
 
 ## 0.1.0 (2026-11-20)

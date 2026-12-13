@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -35,6 +35,17 @@ function fakePayload() {
   }
   return { payload, looked, maxInFlight: () => maxInFlight }
 }
+
+it('uses the basename of a nested upload filename and refuses a directory', async () => {
+  mkdirSync(join(dir, 'directory.png'))
+  const payload = {
+    collections: { pics: { config: { upload: { staticDir: dir } } } },
+    findByID: async ({ id }: { id: string }) => ({ filename: `nested/${id}.png`, mimeType: 'image/png' }),
+  }
+  const load = uploadLoader({ payload: payload as never, user: {}, uploads: ['pics'] })
+  expect(await load('a')).toMatchObject({ mime: 'image/png' })
+  expect(await load('directory')).toMatch(/regular file/)
+})
 
 describe('the per-request image cap', () => {
   it('refuses a request over the cap before reading the files past it, even when asked for all at once', async () => {
