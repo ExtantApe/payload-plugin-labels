@@ -52,8 +52,9 @@ describe('print dialog', () => {
       'background:var(--theme-error-100,#fee2e2)',
     ])
       expect(css).toContain(piece)
-    // Only the dim behind the dialog stays a plain colour.
-    expect(css.match(/#[0-9a-f]{3,6}\b(?![^()]*\))/gi) ?? []).toEqual([])
+    // Outside a var() fallback, only the dim behind the dialog may be a plain color.
+    const bare = css.replace(/var\([^()]*\)/g, '').replace('rgba(0,0,0,.5)', '')
+    expect(bare.match(/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\(|:\s*(?:red|blue|green|black|white|orange|gray|grey)\b/gi) ?? []).toEqual([])
   })
 
   it('opens as a modal dialog with focus inside, closes on Escape and returns focus', async () => {
