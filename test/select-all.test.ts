@@ -1,9 +1,10 @@
 import { mongooseAdapter } from '@payloadcms/db-mongodb'
 import { MongoMemoryReplSet } from 'mongodb-memory-server'
 import { buildConfig, getPayload, type Payload } from 'payload'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { labelsPlugin, MAX_LABELS } from '../src/index.js'
+import * as pdf from '../src/pdf.js'
 
 /** Two made-up sites. Site a has 25 orders (more than one admin page), site b has 4. Orders are readable only within a site. */
 let payload: Payload
@@ -98,6 +99,36 @@ describe('POST /labels/print with match (select all across pages)', () => {
     expect(await message(viaIds)).toBe(`That is ${25 * copies} labels. One request prints at most ${MAX_LABELS}.`)
     expect(await logCount()).toBe(before)
   })
+  it('checks the count before reading orders and checks again after the read', async () => {
+    const config = await labelsPlugin({ access: { manage: () => true } })({} as never)
+    const ep = config.endpoints!.find((e) => e.path === '/labels/print')!
+    const user = { id: '1' }
+    const reads: unknown[] = []
+    const counts: unknown[] = []
+    const writes: unknown[] = []
+    const copies = MAX_LABELS / 2
+    for (const count of [3, 2]) {
+      const fake = {
+        collections: { orders: {} },
+        count: async (args: unknown) => { counts.push(args); return { totalDocs: count } },
+        find: async (args: { collection: string }) => {
+          if (args.collection === 'label-templates') return { docs: [{ id: 'tpl', collection: 'orders', width: 60, height: 30, elements: [] }] }
+          reads.push(args)
+          return { docs: [{ id: '1' }, { id: '2' }, { id: '3' }] }
+        },
+        create: async (args: unknown) => { writes.push(args) },
+      }
+      const r = (await ep.handler({
+        payload: fake, user, json: async () => ({ template: 'box', copies, match: match() }),
+      } as never)) as Response
+      expect(r.status, String(count)).toBe(413)
+      expect(await message(r)).toBe(`That is ${3 * copies} labels. One request prints at most ${MAX_LABELS}.`)
+      expect(reads).toHaveLength(count === 3 ? 0 : 1)
+    }
+    expect(counts).toEqual(Array.from({ length: 2 }, () => expect.objectContaining({ collection: 'orders', user, overrideAccess: false })))
+    expect(reads[0]).toMatchObject({ collection: 'orders', user, overrideAccess: false })
+    expect(writes).toEqual([])
+  })
   it('sorts on a readable field, and refuses a sort or filter on a field the person cannot read', async () => {
     expect((await post('alice', { template: 'a-small', match: match(undefined, { sort: 'code' }) })).status).toBe(200)
     const before = await logCount()
@@ -107,6 +138,29 @@ describe('POST /labels/print with match (select all across pages)', () => {
       expect(await message(r)).toMatch(/could not be used/)
     }
     expect(await logCount()).toBe(before)
+  })
+  it('keeps a field the caller cannot read out of the marks sent to the PDF', async () => {
+    const order = (await payload.find({ collection: 'orders' as never, where: { code: { equals: 'A01' } }, limit: 1 })).docs[0]!
+    await payload.create({
+      collection: 'label-templates' as never,
+      data: {
+        collection: 'orders', width: 60, height: 20, name: 'Field access', key: 'field-access', tenant: t.a,
+        elements: [{ type: 'text', x: 0, y: 0, width: 60, height: 20, fontSize: 12, content: '{{code}}/{{secret}}!' }],
+      } as never,
+    })
+    const render = vi.spyOn(pdf, 'renderPdf')
+    try {
+      for (const selection of [{ ids: [order.id] }, { match: match({ code: { equals: 'A01' } }) }]) {
+        const r = await post('alice', { template: 'field-access', ...selection })
+        expect(r.status).toBe(200)
+        const [labels] = render.mock.lastCall!
+        expect(labels).toHaveLength(1)
+        expect(labels[0]!.marks).toEqual([expect.objectContaining({ type: 'text', lines: ['A01/!'] })])
+      }
+      expect(render).toHaveBeenCalledTimes(2)
+    } finally {
+      render.mockRestore()
+    }
   })
   it('refuses bad requests with plain messages and logs nothing', async () => {
     const before = await logCount()
